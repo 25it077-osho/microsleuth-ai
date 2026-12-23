@@ -1,0 +1,29 @@
+services:
+  - type: web
+    name: microsleuth-api
+    runtime: python
+    plan: free
+    buildCommand: python -m pip install -r requirements.txt
+    startCommand: uvicorn backend.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: MICROSLEUTH_DB
+        value: /tmp/microsleuth.db
+      - key: MICROSLEUTH_AUTH_ENABLED
+        value: "false"
+      - key: MICROSLEUTH_CORS_ORIGINS
+        value: https://microsleuth-dashboard.onrender.com
+      - key: PYTHONUNBUFFERED
+        value: "1"
+
+  - type: web
+    name: microsleuth-dashboard
+    runtime: python
+    plan: free
+    buildCommand: python -m pip install -r requirements.txt
+    startCommand: streamlit run dashboard/app.py --server.address 0.0.0.0 --server.port $PORT --server.headless true
+    envVars:
+      - key: MICROSLEUTH_API_URL
+        value: https://microsleuth-api.onrender.com
+      - key: PYTHONUNBUFFERED
+        value: "1"

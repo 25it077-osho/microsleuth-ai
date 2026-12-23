@@ -1,0 +1,14 @@
+fastapi
+uvicorn
+httpx
+langgraph
+streamlit>=1.37
+plotly
+networkx
+numpy
+pandas
+reportlab
+pytest
+opentelemetry-api
+opentelemetry-sdk
+opentelemetry-instrumentation-fastapi
