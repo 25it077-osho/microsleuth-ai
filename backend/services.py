@@ -22,4 +22,20 @@ def run_investigation(event_id, scenario="gateway", data=None):
     related = [e for e in events if e["event_id"].startswith(f"{scenario}-") or e is event]
     report = investigate(event, related, scenario, data=data)
     db.save_report(report, path())
+    if report["status"] == "DIAGNOSED":
+        generate_remediation(report["id"])
     return report
+
+def generate_remediation(investigation_id):
+    from backend.remediation import build_remediation
+    existing = db.remediation(investigation_id, path())
+    if existing:
+        return existing
+    report = next((r for r in db.reports(path()) if r["id"] == investigation_id), None)
+    if report is None:
+        return None
+    if report["status"] != "DIAGNOSED":
+        return None
+    package = build_remediation(report)
+    db.save_remediation(package, path())
+    return package

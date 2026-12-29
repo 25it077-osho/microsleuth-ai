@@ -24,7 +24,12 @@ flowchart LR
 - `/api/pipeline/run` runs normalized monitoring/demo data through anomaly detection and investigation.
 - `/api/demo/catalog` supplies clearly labeled dashboard demo data when the API is available.
 - Central Streamlit HTTP API client with timeout and connection error handling.
-- Rule-based `OBSERVE → DETECT → INVESTIGATE → GENERATE HYPOTHESES → VERIFY EVIDENCE → DIAGNOSE → REPORT` workflow.
+- Rule-based `OBSERVE → DETECT → INVESTIGATE → VERIFY → DIAGNOSE → RECOMMEND → RISK ASSESSMENT → APPROVAL PACKAGE → HUMAN APPROVAL GATE → STOP` workflow.
+- Structured remediation recommendation generation for diagnosed incidents.
+- Mandatory human approval gate with PENDING_HUMAN_APPROVAL status.
+- Approval package, risk, validation, rollback, affected service/dependency, severity, priority, confidence, and evidence fields.
+- Human decisions recorded in SQLite only: APPROVED, REJECTED, or CHANGES_REQUESTED.
+- No remediation execution path. Approve does not execute remediation.
 - SQLite anomaly, investigation, hypothesis, evidence, stage, report, and monitored-service persistence.
 - Explicit inconclusive handling and evidence-based confidence (not statistical probability).
 - DEMO DATA fallback that is clearly labeled.
@@ -51,7 +56,7 @@ Copy-Item .env.example .env
 python -m pytest -q
 ```
 
-The final suite contains 18 API, dashboard, persistence, monitoring normalization, pipeline, authentication, observability, inconclusive/evidence, and report tests.
+The suite covers API, dashboard, persistence, monitoring normalization, pipeline, authentication, observability, inconclusive/evidence, report, remediation, and human approval behavior.
 
 Start backend and frontend in separate terminals:
 
@@ -177,6 +182,28 @@ Optional monitoring/LLM/Otel variables may be configured as Render secrets. Real
 ```powershell
 python -m pytest -q
 ```
+
+## Remediation and approval safety
+
+The remediation engine creates recommendation-only packages. It cannot execute shell commands, deployment commands, database mutations, infrastructure changes, or monitored-system changes. Human approval records a decision in SQLite only. Even after approval, execution status remains `NOT_EXECUTED`.
+
+## Demo instructions
+
+See [docs/DEMO_INSTRUCTIONS.md](docs/DEMO_INSTRUCTIONS.md). Select **Investigation Center → Run demo investigation** to run the complete workflow and stop at the human approval gate.
+
+## API documentation
+
+FastAPI Swagger UI: `/docs`.
+
+Remediation endpoints:
+
+- `POST /api/remediations/{investigation_id}/generate`
+- `GET /api/remediations`
+- `GET /api/remediations/{investigation_id}`
+- `GET /api/approval-packages/{investigation_id}`
+- `POST /api/approval-packages/{investigation_id}/decision`
+
+See [docs/API_REMediation.md](docs/API_REMediation.md).
 
 ## Demo sequence
 

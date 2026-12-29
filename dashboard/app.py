@@ -278,14 +278,49 @@ if API_DEPENDENCIES and not API_DEPENDENCIES_ERROR:
 
 PAGES = [
     "Overview", "Live Monitoring", "Anomaly Detection", "Investigation Center",
-    "Root Cause Analysis", "Service Dependency Map", "Incident History", "Reports", "Settings",
+    "Root Cause Analysis", "Service Dependency Map", "Incident History", "Reports",
+    "Remediation Center", "Approval Package", "Risk Assessment", "Validation Plan",
+    "Rollback Plan", "Human Approval Gate", "Incident Lifecycle", "Settings",
 ]
+
+DEMO_REMEDIATION = {
+    "investigation_id": "demo-db-pool",
+    "event_id": "database-payment-service-latency_ms",
+    "service": "payment-service",
+    "root_cause": "Database connectivity problem",
+    "status": "PENDING_HUMAN_APPROVAL",
+    "decision_status": "PENDING_HUMAN_APPROVAL",
+    "execution_status": "NOT_EXECUTED",
+    "recommendation_only": True,
+    "approval_required": True,
+    "recommended_action": "Apply a controlled database connection pool increase for payment-service after confirming database capacity and active transaction health.",
+    "reason": "Database connection pool exhaustion evidence supports the diagnosis. A bounded pool increase can restore acquisition capacity without changing database data.",
+    "alternative_options": ["Terminate or optimize identified long-running transactions.", "Restart payment-service to clear stale connections.", "Route payment traffic to a standby capacity pool."],
+    "risk_assessment": ["A larger pool can overload the database.", "Restarting or terminating transactions can interrupt in-flight work.", "A pool change can mask a transaction leak."],
+    "expected_system_impact": "Payment latency and error rate should recover as acquisition wait time falls. Database active connection count may rise.",
+    "affected_services": ["payment-service", "database"],
+    "affected_dependencies": ["database connection pool", "database capacity", "payment-service connection configuration"],
+    "severity": "CRITICAL",
+    "priority": "P0",
+    "pre_remediation_checks": ["Confirm database CPU, memory, I/O, active sessions, and max_connections.", "Confirm pool utilization and acquisition wait time.", "Identify long-running transactions.", "Confirm approved pool target and rollback target."],
+    "validation_steps": ["Observe acquisition wait time for 15 minutes.", "Compare payment latency and error rate with baseline.", "Verify active connections remain below the safety ceiling.", "Check payment success and timeout rates."],
+    "expected_validation_results": ["Acquisition wait time decreases.", "Payment p95 latency returns toward baseline.", "Payment error rate decreases.", "Database saturation does not increase."],
+    "rollback_considerations": "Rollback if database saturation, elevated CPU/I/O, payment errors, or acquisition failures increase.",
+    "rollback_procedure": ["Stop validation.", "Restore previous approved pool target.", "Verify reconnect and acquisition stability.", "Monitor payment and database health.", "Escalate if rollback fails."],
+    "estimated_recovery_impact": "Estimated 10-30 minutes to observe improvement, with 15-30 minutes of validation.",
+    "supporting_evidence": [{"kind": "supporting", "source": "logs", "detail": "Database connection pool exhausted", "timestamp": "2026-12-23T12:00:00Z"}],
+    "confidence": 82.0,
+    "human_decision": None,
+    "reviewer": None,
+    "comments": None,
+    "stop_message": "STOPPED AT HUMAN APPROVAL GATE. This package is a recommendation only. No remediation has been executed.",
+}
 
 with st.sidebar:
     st.markdown("## ◈ MicroSleuth")
     st.caption("AI operations intelligence")
     st.markdown('<span class="demo-pill">● DEMO MODE</span>', unsafe_allow_html=True)
-    page = st.radio("Workspace", PAGES, label_visibility="collapsed")
+    page = st.radio("Workspace", PAGES, label_visibility="collapsed", key="page")
     st.divider()
     st.caption("Environment")
     st.selectbox("Data source", [f"{DATA_LABEL} — Simulated telemetry"], label_visibility="collapsed")
@@ -416,7 +451,19 @@ elif page == "Anomaly Detection":
 
 elif page == "Investigation Center":
     if st.button("Run demo investigation", type="primary"):
-        st.session_state["demo_investigation_ran"] = True
+        try:
+            result = api.post("/api/pipeline/run", json={})
+            st.session_state["demo_full_result"] = result
+            st.session_state["demo_investigation_ran"] = True
+        except APIConnectionError as exc:
+            st.warning(f"Full demo requires the API: {exc}")
+    if st.session_state.get("demo_full_result"):
+        result = st.session_state["demo_full_result"]
+        st.success("Full Level 1 + Level 2 demo completed. The workflow stopped at the human approval gate.")
+        st.write(f"Diagnosis: **{result['investigation']['status']}** · Root cause: **{result['investigation'].get('root_cause')}**")
+        if result.get("remediation"):
+            st.write(f"Remediation status: **{result['remediation']['status']}** · Execution: **{result['remediation']['execution_status']}**")
+            st.info(result["remediation"]["stop_message"])
     inv = st.selectbox("Investigation", INVESTIGATION_DATA, format_func=lambda i: f"{i['id']} · {i['title']}")
     st.markdown(f"### {inv['title']}")
     c1, c2, c3 = st.columns(3)
@@ -588,6 +635,140 @@ elif page == "Reports":
             st.download_button("Download API report (PDF)", pdf, f"{report['id']}.pdf", "application/pdf")
         except APIConnectionError as exc:
             st.warning(str(exc))
+
+
+elif page == "Remediation Center":
+    st.caption("Recommendation-only remediation packages generated after evidence-backed diagnosis.")
+    try:
+        packages = api.get("/api/remediations")
+    except APIConnectionError:
+        packages = [DEMO_REMEDIATION]
+    package = st.selectbox("Remediation package", packages, format_func=lambda p: f"{p['investigation_id']} · {p['root_cause']}")
+    st.markdown(f"### {package['recommended_action']}")
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Status", package["status"])
+    c2.metric("Priority", package["priority"])
+    c3.metric("Execution", package["execution_status"])
+    st.markdown("#### Why this remediation")
+    st.write(package["reason"])
+    st.markdown("#### Alternative options")
+    for option in package["alternative_options"]:
+        st.write(f"- {option}")
+    st.markdown("#### Affected services and dependencies")
+    st.write("Services: " + ", ".join(package["affected_services"]))
+    st.write("Dependencies: " + ", ".join(package["affected_dependencies"]))
+    st.warning("Recommendation only. No remediation execution path exists.")
+
+
+elif page == "Approval Package":
+    try:
+        packages = api.get("/api/remediations")
+    except APIConnectionError:
+        packages = [DEMO_REMEDIATION]
+    package = st.selectbox("Approval package", packages, format_func=lambda p: f"{p['investigation_id']} · {p['status']}")
+    st.markdown(f"## Approval Package · {package['investigation_id']}")
+    st.warning("This package is a recommendation only. It does not authorize or execute remediation.")
+    st.markdown("### Diagnosis and recommendation")
+    st.write(f"**Root cause:** {package['root_cause']}")
+    st.write(f"**Recommended action:** {package['recommended_action']}")
+    st.write(f"**Reason:** {package['reason']}")
+    st.markdown("### Risk, impact and scope")
+    st.write("**Risks:** " + "; ".join(package["risk_assessment"]))
+    st.write("**Expected impact:** " + package["expected_system_impact"])
+    st.write("**Affected services:** " + ", ".join(package["affected_services"]))
+    st.write("**Affected dependencies:** " + ", ".join(package["affected_dependencies"]))
+    st.markdown("### Validation and rollback")
+    st.write("**Prechecks:** " + "; ".join(package["pre_remediation_checks"]))
+    st.write("**Validation:** " + "; ".join(package["validation_steps"]))
+    st.write("**Expected results:** " + "; ".join(package["expected_validation_results"]))
+    st.write("**Rollback:** " + "; ".join(package["rollback_procedure"]))
+    st.markdown("### Evidence and confidence")
+    st.metric("Evidence confidence", f"{package['confidence']}%")
+    for evidence in package["supporting_evidence"]:
+        st.write(f"- {evidence['kind']} · {evidence['source']} · {evidence['detail']}")
+    st.info(package["stop_message"])
+
+
+elif page == "Risk Assessment":
+    st.markdown("### Remediation risk assessment")
+    st.write(DEMO_REMEDIATION["risk_assessment"])
+    st.markdown("### Expected system impact")
+    st.write(DEMO_REMEDIATION["expected_system_impact"])
+    st.markdown("### Severity and priority")
+    st.metric("Severity", DEMO_REMEDIATION["severity"])
+    st.metric("Priority", DEMO_REMEDIATION["priority"])
+    st.markdown("### Affected services and dependencies")
+    st.write(", ".join(DEMO_REMEDIATION["affected_services"]))
+    st.write(", ".join(DEMO_REMEDIATION["affected_dependencies"]))
+    st.warning("Risk assessment is recommendation-only and requires owner review.")
+
+
+elif page == "Validation Plan":
+    st.markdown("### Pre-remediation checks")
+    for item in DEMO_REMEDIATION["pre_remediation_checks"]:
+        st.write(f"- {item}")
+    st.markdown("### Step-by-step validation")
+    for i, item in enumerate(DEMO_REMEDIATION["validation_steps"], 1):
+        st.write(f"{i}. {item}")
+    st.markdown("### Expected validation results")
+    for item in DEMO_REMEDIATION["expected_validation_results"]:
+        st.write(f"- {item}")
+
+
+elif page == "Rollback Plan":
+    st.markdown("### Rollback considerations")
+    st.write(DEMO_REMEDIATION["rollback_considerations"])
+    st.markdown("### Rollback procedure")
+    for i, item in enumerate(DEMO_REMEDIATION["rollback_procedure"], 1):
+        st.write(f"{i}. {item}")
+    st.markdown("### Estimated recovery impact")
+    st.write(DEMO_REMEDIATION["estimated_recovery_impact"])
+    st.error("Rollback procedures are documentation only. MicroSleuth AI does not execute rollback.")
+
+
+elif page == "Human Approval Gate":
+    st.markdown("## Mandatory Human Approval Gate")
+    st.error("STOPPED · AWAITING HUMAN APPROVAL")
+    st.write("The system generated a recommendation and complete approval package. It stopped before any remediation action.")
+    try:
+        packages = api.get("/api/remediations")
+    except APIConnectionError:
+        packages = [DEMO_REMEDIATION]
+    package = st.selectbox("Package", packages, format_func=lambda p: f"{p['investigation_id']} · {p['status']}")
+    reviewer = st.text_input("Reviewer name", key="approval_reviewer")
+    comments = st.text_area("Decision comments", key="approval_comments")
+    c1, c2, c3, c4 = st.columns(4)
+    if c1.button("Review Approval Package"):
+        st.session_state["page"] = "Approval Package"
+        st.rerun()
+    def record(decision):
+        if not reviewer.strip():
+            st.error("Reviewer name is required.")
+            return
+        try:
+            api.post(f"/api/approval-packages/{package['investigation_id']}/decision",
+                     json={"decision": decision, "reviewer": reviewer.strip(), "comments": comments})
+            st.success(f"{decision} recorded in the application database. No remediation was executed.")
+            st.rerun()
+        except APIConnectionError as exc:
+            st.warning(f"Decision requires the API: {exc}")
+    if c2.button("Approve Recommendation"):
+        record("APPROVED")
+    if c3.button("Reject Recommendation"):
+        record("REJECTED")
+    if c4.button("Request Changes"):
+        record("CHANGES_REQUESTED")
+    st.info(f"Decision status: {package['decision_status']} · Execution status: {package['execution_status']}")
+    st.warning("Approve does not execute remediation. It only records a human decision in SQLite.")
+
+
+elif page == "Incident Lifecycle":
+    st.markdown("## Incident Lifecycle")
+    stages = ["OBSERVE", "DETECT", "INVESTIGATE", "VERIFY", "DIAGNOSE", "RECOMMEND",
+              "RISK ASSESSMENT", "APPROVAL PACKAGE", "HUMAN APPROVAL GATE", "STOP"]
+    for i, stage in enumerate(stages, 1):
+        st.markdown(f"<div style='padding:10px;border:1px solid #3d335c;border-radius:8px;margin:6px 0'><b>{i}. {stage}</b></div>", unsafe_allow_html=True)
+    st.error("The workflow stops at HUMAN APPROVAL GATE. Remediation is never executed.")
 
 
 elif page == "Settings":

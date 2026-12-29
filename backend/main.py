@@ -136,11 +136,14 @@ def run_pipeline(scenario: Scenario = "gateway", principal=Depends(require_auth)
         event["event_id"] = f"pipeline-{event['service']}-{event['metric']}"
     db.save(events, services.path())
     report = None
+    remediation = None
     if events:
         report = services.run_investigation(
             events[0]["event_id"], scenario,
             data={"metrics": rows, "logs": logs, "traces": traces},
         )
+        if report and report["status"] == "DIAGNOSED":
+            remediation = services.generate_remediation(report["id"])
     return {
         "source": source,
         "demo": source == "DEMO DATA",
@@ -149,6 +152,7 @@ def run_pipeline(scenario: Scenario = "gateway", principal=Depends(require_auth)
         "traces": traces,
         "anomalies": events,
         "investigation": report,
+        "remediation": remediation,
     }
 
 @app.post("/auth/login")
@@ -204,6 +208,11 @@ class Request(BaseModel):
     event_id: str
     scenario: Scenario = "gateway"
 
+class ApprovalDecision(BaseModel):
+    decision: Literal["APPROVED", "REJECTED", "CHANGES_REQUESTED"]
+    reviewer: str = Field(min_length=1)
+    comments: str = ""
+
 @app.post("/api/investigations", status_code=201)
 def start(r: Request, principal=Depends(require_auth)):
     started = time.perf_counter()
@@ -214,6 +223,41 @@ def start(r: Request, principal=Depends(require_auth)):
     if report is None:
         raise HTTPException(404, "Unknown event_id")
     return report
+
+@app.post("/api/remediations/{investigation_id}/generate")
+def generate_remediation(investigation_id: str, principal=Depends(require_auth)):
+    package = services.generate_remediation(investigation_id)
+    if package is None:
+        raise HTTPException(404, "Unknown investigation_id")
+    return package
+
+@app.get("/api/remediations")
+def remediations(principal=Depends(require_auth)): return db.remediations(services.path())
+
+@app.get("/api/remediations/{investigation_id}")
+def remediation(investigation_id: str, principal=Depends(require_auth)):
+    package = db.remediation(investigation_id, services.path())
+    if package is None:
+        raise HTTPException(404, "No remediation package for investigation")
+    return package
+
+@app.get("/api/approval-packages/{investigation_id}")
+def approval_package(investigation_id: str, principal=Depends(require_auth)):
+    package = db.remediation(investigation_id, services.path())
+    if package is None:
+        raise HTTPException(404, "No approval package for investigation")
+    return package
+
+@app.post("/api/approval-packages/{investigation_id}/decision")
+def approval_decision(investigation_id: str, decision: ApprovalDecision, principal=Depends(require_auth)):
+    from datetime import datetime, timezone
+    package = db.save_decision(
+        investigation_id, decision.decision, decision.reviewer, decision.comments,
+        datetime.now(timezone.utc).isoformat(), services.path(),
+    )
+    if package is None:
+        raise HTTPException(404, "No approval package for investigation")
+    return package
 
 @app.get("/api/investigations")
 def investigations(principal=Depends(require_auth)): return db.reports(services.path())

@@ -6,7 +6,7 @@ def test_all_pages_load(tmp_path, monkeypatch):
     monkeypatch.setenv("MICROSLEUTH_DB", str(tmp_path / "d.db"))
     at = AppTest.from_file("../dashboard/app.py", default_timeout=60).run()
     pages = at.sidebar.radio[0].options
-    assert len(pages) == 9
+    assert len(pages) == 16
     for p in pages:
         at.sidebar.radio[0].set_value(p).run()
         assert not at.exception, p
